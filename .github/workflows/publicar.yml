@@ -1,0 +1,49 @@
+name: Publicar reels
+
+on:
+  schedule:
+    # Cada 15 minutos. GitHub a veces se retrasa unos minutos en arrancar.
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+    inputs:
+      prueba:
+        description: "Solo revisar token y videos, sin publicar nada"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+# Nunca dos corridas al mismo tiempo (evita publicar un reel dos veces).
+concurrency:
+  group: publicar-reels
+  cancel-in-progress: false
+
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Publicar lo que ya toca
+        env:
+          IG_TOKEN: ${{ secrets.IG_TOKEN }}
+          VIDEO_BASE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+        run: |
+          if [ "${{ inputs.prueba }}" = "true" ]; then
+            python3 publicar.py --prueba
+          else
+            python3 publicar.py
+          fi
+
+      - name: Guardar lo publicado
+        if: always()
+        run: |
+          if [ -n "$(git status --porcelain publicados.json)" ]; then
+            git config user.name "publicador-lana-clara"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add publicados.json
+            git commit -m "Registrar reels publicados"
+            for i in 1 2 3; do git pull --rebase && git push && break; sleep 5; done
+          fi

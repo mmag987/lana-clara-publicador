@@ -1,0 +1,36 @@
+name: Renovar token de Instagram
+
+# El token de Instagram dura 60 días. Esto lo renueva cada lunes y guarda
+# el nuevo en el secreto IG_TOKEN, para que nunca venza.
+on:
+  schedule:
+    - cron: "17 15 * * 1"   # lunes 9:17 am CDMX
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  renovar:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Renovar y guardar el token
+        env:
+          IG_TOKEN: ${{ secrets.IG_TOKEN }}
+          GH_TOKEN: ${{ secrets.GH_PAT }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [ -z "$IG_TOKEN" ]; then echo "::error::Falta el secreto IG_TOKEN (paso 4 de LEEME.md)"; exit 1; fi
+          if [ -z "$GH_TOKEN" ]; then echo "::error::Falta el secreto GH_PAT (paso 5 de LEEME.md)"; exit 1; fi
+          respuesta=$(curl -sS -G "https://graph.instagram.com/refresh_access_token" \
+            --data-urlencode "grant_type=ig_refresh_token" \
+            --data-urlencode "access_token=$IG_TOKEN")
+          nuevo=$(echo "$respuesta" | python3 -c "import sys,json; print(json.load(sys.stdin).get('access_token',''))" 2>/dev/null || true)
+          if [ -z "$nuevo" ]; then
+            echo "::error::Instagram no renovó el token. Respuesta: $(echo "$respuesta" | python3 -c "import sys,json; print(json.load(sys.stdin).get('error',{}).get('message','?'))" 2>/dev/null)"
+            exit 1
+          fi
+          echo "::add-mask::$nuevo"
+          dias=$(echo "$respuesta" | python3 -c "import sys,json; print(int(json.load(sys.stdin).get('expires_in',0))//86400)")
+          gh secret set IG_TOKEN --repo "$REPO" --body "$nuevo"
+          echo "✅ Token renovado; vale por $dias días más."
